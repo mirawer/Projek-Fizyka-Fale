@@ -7,7 +7,7 @@ continuous corners, nie kopia geometrii Apple.
 from math import comb
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QPainterPath, QPainter, QColor, QPen
-from PySide6.QtWidgets import QFrame
+from PySide6.QtWidgets import QFrame, QSlider, QStyle, QStyleOptionSlider
 
 
 def miekki_prostokat(rect, promien=42):
@@ -38,4 +38,25 @@ class Panel(QFrame):
         p.setPen(QPen(QColor('#e1e4e2'), 1))
         p.setBrush(QColor('#ffffff'))
         p.drawPath(miekki_prostokat(QRectF(self.rect()).adjusted(1, 1, -1, -1)))
+        p.end()
+
+
+class Suwak(QSlider):
+    """Standardowe sterowanie Qt; własny rysunek usuwa systemową ramkę toru."""
+    def paintEvent(self, event):
+        opt = QStyleOptionSlider()
+        self.initStyleOption(opt)
+        handle = self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt,
+                                             QStyle.SubControl.SC_SliderHandle, self)
+        x, y = handle.center().x(), self.height()/2
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor('#e2e5e3'), 4))
+        p.drawLine(9, int(y), self.width()-9, int(y))
+        color = QColor('#252a27' if self.isEnabled() else '#b8bfba')
+        p.setPen(QPen(color, 4))
+        p.drawLine(9, int(y), x, int(y))
+        p.setPen(QPen(QColor('#939d96') if self.hasFocus() else color, 2))
+        p.setBrush(color)
+        p.drawEllipse(QRectF(x-7, y-7, 14, 14))
         p.end()

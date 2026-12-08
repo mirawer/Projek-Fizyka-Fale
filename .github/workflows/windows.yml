@@ -1,0 +1,51 @@
+name: Windows EXE
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt "pyinstaller>=6.16,<7"
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m unittest -v
+      - name: Build Windows application
+        run: >-
+          python -m PyInstaller --noconfirm --clean --onedir --windowed
+          --name Fale --add-data "styl.qss:." --add-data "chevron.svg:."
+          --copy-metadata numpy --copy-metadata PySide6_Essentials
+          --copy-metadata shiboken6 main.py
+      - name: Include licenses
+        run: |
+          Copy-Item LICENSE, THIRD_PARTY.md dist/Fale/
+          New-Item -ItemType Directory -Force dist/Fale/licenses
+          $pythonRoot = python -c "import sys; print(sys.base_prefix)"
+          Copy-Item "$pythonRoot/LICENSE.txt" dist/Fale/licenses/Python-LICENSE.txt
+          python -c "from pathlib import Path; import PySide6, shutil; p=Path(PySide6.__file__).parent; [(shutil.copytree(d, Path('dist/Fale/licenses')/d.name, dirs_exist_ok=True)) for d in [p/'Qt'/'licenses', p/'licenses'] if d.is_dir()]"
+      - name: Test packaged EXE
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -c "import subprocess; subprocess.run(['dist/Fale/Fale.exe', '--smoke-test'], check=True, timeout=60)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Fale-Windows
+          path: dist/Fale/
+          if-no-files-found: error
+          retention-days: 30

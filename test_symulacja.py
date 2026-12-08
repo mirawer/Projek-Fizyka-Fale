@@ -67,7 +67,7 @@ class InterfejsTest(unittest.TestCase):
         QTest.mouseClick(w.zbiornik, Qt.MouseButton.LeftButton,
                          pos=w.zbiornik.pole.center().toPoint())
         self.assertGreater(w.model.u.max(), 0)
-        w.reflect.click()
+        w.wybor_brzegu.setCurrentIndex(1)
         self.assertFalse(w.model.pochlanianie)
         w.play.click()
         old = w.model.czas
@@ -77,7 +77,59 @@ class InterfejsTest(unittest.TestCase):
         self.assertIn('3,5', w.amplituda.text())
         w.wyczysc()
         self.assertFalse(w.model.u.any())
+        self.assertFalse(w.czestotliwosc.isEnabled())
+        w.tryb.setCurrentIndex(1)
+        self.assertTrue(w.czestotliwosc.isEnabled())
+        self.assertIsNotNone(w.model.zrodlo)
+        w.czestotliwosc.setValue(20)
+        self.assertEqual(w.model.czestotliwosc, 2)
+        before = w.model.u.copy()
+        w.jasnosc.setValue(250)
+        np.testing.assert_array_equal(w.model.u, before)
+        w.rozdzielczosc.setValue(0)
+        self.assertEqual(w.model.u.shape, (76, 111))
+        self.assertEqual(w.model.czas, 0)
+        w.przelacz()
+        w.szybkosc.setValue(200)
+        for _ in range(10):
+            w.przesun_czas(.05)
+        self.assertAlmostEqual(w.model.czas, 1, delta=w.model.dt)
+        self.assertGreater(np.max(np.abs(w.model.u)), 0)
         w.close()
+
+
+class NoweSterowanieTest(unittest.TestCase):
+    def test_rozdzielczosc_i_zrodlo(self):
+        for level in range(4):
+            s = Symulacja()
+            s.ustaw_zrodlo((4.4, 3))
+            s.ustaw_rozdzielczosc(level)
+            s.czestotliwosc = 2.5
+            s.ustaw_tlumienie(1.5)
+            self.assertLessEqual(s.c*s.dt/s.dx, 1/np.sqrt(2))
+            self.assertAlmostEqual((s.u.shape[0]-1)*s.dx, 6)
+            for _ in range(200):
+                s.krok()
+            self.assertTrue(np.isfinite(s.u).all())
+            self.assertLess(np.abs(s.u).max(), .1)
+            np.testing.assert_allclose(s.u[s.maska],
+                fizyka.wychylenie_zrodla(s.amplituda, s.faza, s.wiek_zrodla))
+            s.wyczysc()
+            self.assertFalse(s.u.any())
+            self.assertEqual(s.faza, 0)
+            self.assertEqual(s.zrodlo, (4.4, 3))
+
+    def test_tlumienie_objetosciowe(self):
+        wyniki = []
+        for damping in [0, 1.5]:
+            s = Symulacja()
+            s.ustaw_brzegi(False)
+            s.ustaw_tlumienie(damping)
+            s.dodaj_impuls(4.4, 3, .02)
+            for _ in range(300):
+                s.krok()
+            wyniki.append(np.linalg.norm(s.u-s.u.mean()))
+        self.assertLess(wyniki[1], .1*wyniki[0])
 
 
 if __name__ == '__main__':

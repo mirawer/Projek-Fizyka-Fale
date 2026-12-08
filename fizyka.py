@@ -2,6 +2,7 @@
 
 u [m] – wychylenie, c [m/s] – prędkość, gamma [1/s] – tłumienie.
 Model: u_tt + gamma*u_t = c²*(u_xx + u_yy).
+Źródło okresowe ma zadane wychylenie u_s = A*r(t)*sin(phi).
 To uproszczona, niedyspersyjna fala; nie pełna hydrodynamika wody.
 """
 import numpy as np
@@ -48,3 +49,26 @@ def tlumienie_brzegow(ksztalt, dx, c, szerokosc=0.9):
     yy, xx = np.indices(ksztalt)
     d = np.minimum.reduce([xx, yy, ksztalt[1]-1-xx, ksztalt[0]-1-yy])*dx
     return 6*c/szerokosc * np.maximum(0, 1-d/szerokosc)**2
+
+
+def faza_zrodla(faza, czestotliwosc, dt):
+    """phi[n+1] = phi[n] + 2π f dt; zmiana f nie przerywa fazy."""
+    return (faza + 2*np.pi*czestotliwosc*dt) % (2*np.pi)
+
+
+def wychylenie_zrodla(amplituda, faza, wiek):
+    """u_s = A*r(t)*sin(phi); r(t) = (1-cos(π min(t/0.5, 1)))/2.
+
+    Łagodne włączenie w 0,5 s ogranicza nagły impuls startowy.
+    A [m], faza [rad], wiek [s]. Źródło narzuca wychylenie małego dysku.
+    """
+    rampa = (1-np.cos(np.pi*min(wiek/0.5, 1)))/2
+    return amplituda*rampa*np.sin(faza)
+
+
+def maska_zrodla(ksztalt, x, y, dx):
+    """Dysk źródła: (x-x_s)² + (y-y_s)² <= (0,08 m)²."""
+    yy, xx = np.indices(ksztalt)
+    maska = (xx*dx-x)**2 + (yy*dx-y)**2 <= 0.08**2
+    maska[round(y/dx), round(x/dx)] = True
+    return maska

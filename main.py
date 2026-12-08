@@ -1,13 +1,14 @@
 """Uruchom: python main.py. Interfejs Qt, bez obliczeń fizycznych."""
 import sys
+from time import perf_counter
 from pathlib import Path
 import numpy as np
 from PySide6.QtCore import Qt, QTimer, QRectF, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QFont, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication, QWidget, QLabel, QPushButton,
-                               QVBoxLayout, QHBoxLayout, QFrame, QSlider)
+                               QVBoxLayout, QHBoxLayout, QSlider, QComboBox, QCheckBox, QScrollArea)
 from symulacja import Symulacja
-from geometria_ui import Panel, miekki_prostokat
+from geometria_ui import Panel, Suwak, miekki_prostokat
 
 
 class Zbiornik(QWidget):
@@ -20,6 +21,7 @@ class Zbiornik(QWidget):
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setAccessibleName('Zbiornik fal. Kliknij, aby dodać impuls.')
         self.siatka = False
+        self.jasnosc = 1.0
         self.pole = QRectF()
 
     def paintEvent(self, event):
@@ -30,7 +32,7 @@ class Zbiornik(QWidget):
         h = w/ratio
         self.pole = QRectF((self.width()-w)/2, (self.height()-h)/2, w, h)
         # Stała skala kolorów: porównywalna amplituda między klatkami.
-        v = np.tanh(self.model.u/0.009)[..., None]
+        v = np.tanh(self.model.u*self.jasnosc/0.009)[..., None]
         neutral = np.array([205, 208, 206])
         high, low = np.array([255, 255, 255]), np.array([28, 32, 30])
         rgb = np.ascontiguousarray(np.where(v >= 0, neutral+(high-neutral)*v,
@@ -56,7 +58,12 @@ class Zbiornik(QWidget):
         p.setFont(QFont('Segoe UI', 10))
         p.drawText(self.pole.adjusted(18, 14, -18, -14), Qt.AlignmentFlag.AlignTop,
                    'WIDOK Z GÓRY  /  8,8 × 6,0 m')
-        if not np.any(self.model.u):
+        if self.model.zrodlo is not None:
+            sx, sy = self.model.zrodlo
+            px, py = self.pole.left()+sx/8.8*w, self.pole.top()+sy/6*h
+            p.setPen(QPen(QColor('#202522'), 2))
+            p.drawEllipse(QRectF(px-5, py-5, 10, 10))
+        if not np.any(self.model.u) and self.model.zrodlo is None:
             p.setPen(QColor('#343b36'))
             p.setFont(QFont('Segoe UI', 17))
             p.drawText(self.pole, Qt.AlignmentFlag.AlignCenter, 'Kliknij na wodę, aby wywołać falę')
@@ -82,111 +89,181 @@ class Okno(QWidget):
         super().__init__()
         self.model = Symulacja()
         self.pauza = False
+        self.tempo = 1.0
+        self.budzet_czasu = 0.0
+        self.ostatnia_klatka = perf_counter()
         self.setWindowTitle('Fale • Laboratorium falowe')
-        self.resize(1200, 790)
-        self.setMinimumSize(980, 710)
+        self.resize(1320, 850)
+        self.setMinimumSize(960, 620)
         root = QVBoxLayout(self)
-        root.setContentsMargins(32, 24, 32, 22)
-        root.setSpacing(12)
-        root.addWidget(etykieta('LABORATORIUM FALOWE     /     EKSPERYMENT 01', 'brand'))
-        root.addWidget(etykieta('Od jednego impulsu.', 'title'))
-        root.addWidget(etykieta('Dotknij powierzchni. Obserwuj rozchodzenie się fali i zachowanie na brzegach.', 'muted'))
+        root.setContentsMargins(14, 14, 14, 10)
+        root.setSpacing(8)
         body = QHBoxLayout()
-        body.setSpacing(24)
+        body.setSpacing(14)
         root.addLayout(body, 1)
-        left = QVBoxLayout()
-        body.addLayout(left, 1)
         self.zbiornik = Zbiornik(self.model)
         self.zbiornik.klik.connect(self.impuls)
-        left.addWidget(self.zbiornik, 1)
-        left.addWidget(etykieta('Ciemny: dolina     /     Szary: równowaga     /     Jasny: grzbiet', 'muted'))
-        bar = QHBoxLayout()
-        left.addLayout(bar)
+        body.addWidget(self.zbiornik, 1)
+
+        panel = Panel()
+        panel.setObjectName('panel')
+        panel.setFixedWidth(266)
+        body.addWidget(panel)
+        shell = QVBoxLayout(panel)
+        shell.setContentsMargins(14, 18, 14, 18)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        shell.addWidget(scroll)
+        content = QWidget()
+        content.setObjectName('controls')
+        scroll.setWidget(content)
+        controls = QVBoxLayout(content)
+        controls.setContentsMargins(4, 0, 4, 0)
+        controls.setSpacing(7)
+
+        controls.addWidget(etykieta('Źródło', 'section'))
+        self.tryb = QComboBox()
+        self.tryb.addItems(['Pojedynczy impuls', 'Źródło ciągłe'])
+        self.tryb.setAccessibleName('Tryb źródła')
+        controls.addWidget(self.tryb)
+        controls.addWidget(etykieta('Brzegi zbiornika', 'section'))
+        self.wybor_brzegu = QComboBox()
+        self.wybor_brzegu.addItems(['Pochłanianie', 'Odbijanie'])
+        self.wybor_brzegu.setAccessibleName('Warunek brzegowy')
+        self.wybor_brzegu.setToolTip('Pochłanianie wygasza fale w pasie przy brzegach; jest przybliżone.')
+        self.wybor_brzegu.currentIndexChanged.connect(lambda i: self.model.ustaw_brzegi(i == 0))
+        controls.addWidget(self.wybor_brzegu)
+        actions = QHBoxLayout()
         self.play = QPushButton('Wstrzymaj')
         self.play.setObjectName('primary')
         self.play.clicked.connect(self.przelacz)
-        bar.addWidget(self.play)
-        clear = QPushButton('Wyczyść')
-        clear.clicked.connect(self.wyczysc)
-        bar.addWidget(clear)
-        self.status = etykieta('', 'muted')
-        bar.addWidget(self.status, 1)
-        panel = Panel()
-        panel.setObjectName('panel')
-        panel.setFixedWidth(280)
-        body.addWidget(panel)
-        controls = QVBoxLayout(panel)
-        controls.setContentsMargins(22, 24, 22, 24)
-        controls.setSpacing(10)
-        controls.addWidget(etykieta('01   BRZEGI ZBIORNIKA', 'section'))
-        self.absorb = QPushButton('Pochłanianie')
-        self.reflect = QPushButton('Odbijanie')
-        for button, value in [(self.absorb, True), (self.reflect, False)]:
-            button.setCheckable(True)
-            button.clicked.connect(lambda checked=False, v=value: self.brzegi(v))
-            controls.addWidget(button)
-        self.opis = etykieta('', 'muted')
-        controls.addWidget(self.opis)
-        controls.addSpacing(12)
-        controls.addWidget(etykieta('02   IMPULS', 'section'))
-        self.amplituda = etykieta('Amplituda: 2,0 cm')
-        controls.addWidget(self.amplituda)
-        self.suwak = QSlider(Qt.Orientation.Horizontal)
-        self.suwak.setRange(5, 40)
-        self.suwak.setValue(20)
-        self.suwak.setAccessibleName('Amplituda impulsu w milimetrach')
-        self.suwak.valueChanged.connect(lambda v: self.amplituda.setText(f'Amplituda: {v/10:.1f} cm'.replace('.', ',')))
-        controls.addWidget(self.suwak)
-        controls.addWidget(etykieta('Zmienia siłę kolejnego impulsu. Kliknięcia można łączyć.', 'muted'))
-        center = QPushButton('Impuls na środku')
-        center.clicked.connect(lambda: self.impuls(4.4, 3.0))
+        self.clear = QPushButton('Wyczyść')
+        self.clear.clicked.connect(self.wyczysc)
+        actions.addWidget(self.play)
+        actions.addWidget(self.clear)
+        controls.addLayout(actions)
+        center = QPushButton('Źródło na środku')
+        center.clicked.connect(lambda: self.impuls(4.4, 3))
         controls.addWidget(center)
-        controls.addSpacing(12)
-        controls.addWidget(etykieta('03   WIDOK', 'section'))
-        grid = QPushButton('Siatka pomocnicza')
-        grid.setCheckable(True)
-        grid.toggled.connect(self.siatka)
-        controls.addWidget(grid)
+        self.grid = QCheckBox('Siatka pomocnicza')
+        self.grid.toggled.connect(self.siatka)
+        controls.addWidget(self.grid)
+        controls.addSpacing(8)
+
+        self.szybkosc, _ = self.dodaj_suwak(controls, 'Tempo symulacji', 25, 300, 100,
+            lambda v: f'{v/100:.2f}×', self.ustaw_tempo)
+        self.rozdzielczosc, _ = self.dodaj_suwak(controls, 'Rozdzielczość', 0, 3, 1,
+            lambda v: ['111 × 76', '221 × 151', '331 × 226', '441 × 301'][v], self.rozdzielczosc_zmieniona)
+        self.rozdzielczosc.setTracking(False)
+        self.rozdzielczosc.setToolTip('Zmiana siatki czyści fale i zeruje czas. Źródło i inne ustawienia pozostają.')
+        self.tlumienie, _ = self.dodaj_suwak(controls, 'Tłumienie', 0, 150, 0,
+            lambda v: f'{v/100:.2f} s⁻¹', lambda v: self.model.ustaw_tlumienie(v/100))
+        self.czestotliwosc, self.czestotliwosc_etykieta = self.dodaj_suwak(controls, 'Częstotliwość źródła', 3, 25, 12,
+            lambda v: f'{v/10:.1f} Hz', lambda v: setattr(self.model, 'czestotliwosc', v/10))
+        self.czestotliwosc.setToolTip('Dotyczy źródła ciągłego. Wyższa częstotliwość daje krótsze fale.')
+        self.suwak, self.amplituda = self.dodaj_suwak(controls, 'Amplituda', 5, 40, 20,
+            lambda v: f'{v/10:.1f} cm', lambda v: setattr(self.model, 'amplituda', v/1000))
+        self.jasnosc, _ = self.dodaj_suwak(controls, 'Jasność fal', 25, 300, 100,
+            lambda v: f'{v}%', self.ustaw_jasnosc)
+        self.jasnosc.setToolTip('Wzmocnienie kontrastu obrazu; nie zmienia fizyki ani amplitudy.')
         controls.addStretch()
-        controls.addWidget(etykieta('SPACJA   pauza / wznowienie\nR   wyczyść zbiornik\nENTER   impuls na środku', 'muted'))
-        root.addWidget(etykieta('MODEL LINIOWY 2D     •     Prędkość fali 1,5 m/s     •     Kolor oznacza wychylenie powierzchni', 'muted'))
+        self.status = etykieta('', 'muted')
+        controls.addWidget(self.status)
+        controls.addWidget(etykieta('Spacja: pauza  ·  R: wyczyść\nEnter: źródło na środku', 'muted'))
+
+        self.instrukcja = etykieta('', 'muted')
+        root.addWidget(self.instrukcja)
+        root.addWidget(etykieta('Ciemny: dolina  /  szary: równowaga  /  jasny: grzbiet     ·     Zbiornik 8,8 × 6 m     ·     c = 1,5 m/s', 'muted'))
+        self.tryb.currentIndexChanged.connect(self.zmien_tryb)
+        self.zmien_tryb(0)
         for key, action in [('Space', self.przelacz), ('R', self.wyczysc), ('Return', lambda: self.impuls(4.4, 3))]:
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(action)
-        self.brzegi(True)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.timer.start(16)
         self.odswiez()
 
-    def brzegi(self, pochlanianie):
-        self.model.ustaw_brzegi(pochlanianie)
-        self.absorb.setChecked(pochlanianie)
-        self.reflect.setChecked(not pochlanianie)
-        self.opis.setText('Fala stopniowo wygasa w pasie przy brzegu. Pochłanianie jest przybliżone.' if pochlanianie
-                          else 'Fala odbija się od ścian i wraca do wnętrza zbiornika.')
+    def dodaj_suwak(self, layout, nazwa, minimum, maksimum, start, format_wartosci, callback):
+        label = etykieta('', 'controlLabel')
+        layout.addWidget(label)
+        slider = Suwak(Qt.Orientation.Horizontal)
+        slider.setRange(minimum, maksimum)
+        slider.setValue(start)
+        slider.setAccessibleName(nazwa)
+        def zmiana(value):
+            label.setText(f'{nazwa}: {format_wartosci(value)}'.replace('.', ','))
+            callback(value)
+        slider.valueChanged.connect(zmiana)
+        label.setText(f'{nazwa}: {format_wartosci(start)}'.replace('.', ','))
+        layout.addWidget(slider)
+        return slider, label
+
+    def zmien_tryb(self, index):
+        ciagle = index == 1
+        self.model.ustaw_zrodlo((4.4, 3) if ciagle else None)
+        self.czestotliwosc.setEnabled(ciagle)
+        self.czestotliwosc_etykieta.setEnabled(ciagle)
+        self.instrukcja.setText('Kliknij na planszę, aby przenieść źródło ciągłe. Częstotliwość zmienia odstępy między falami.' if ciagle
+                               else 'Kliknij na planszę, aby wywołać impuls. Obserwuj rozchodzenie się fali i zachowanie na brzegach.')
+        self.odswiez()
 
     def impuls(self, x, y):
-        self.model.dodaj_impuls(x, y, self.suwak.value()/1000)
+        if self.tryb.currentIndex() == 1:
+            self.model.ustaw_zrodlo((x, y))
+        else:
+            self.model.dodaj_impuls(x, y, self.model.amplituda)
         self.odswiez()
 
     def siatka(self, value):
         self.zbiornik.siatka = value
         self.zbiornik.update()
 
+    def ustaw_jasnosc(self, value):
+        self.zbiornik.jasnosc = value/100
+        self.zbiornik.update()
+
+    def ustaw_tempo(self, value):
+        self.tempo = value/100
+        self.budzet_czasu = 0.0
+        self.ostatnia_klatka = perf_counter()
+
+    def rozdzielczosc_zmieniona(self, value):
+        self.model.ustaw_rozdzielczosc(value)
+        self.budzet_czasu = 0.0
+        self.ostatnia_klatka = perf_counter()
+        self.odswiez()
+
     def przelacz(self):
         self.pauza = not self.pauza
         self.play.setText('Wznów' if self.pauza else 'Wstrzymaj')
+        self.budzet_czasu = 0.0
+        self.ostatnia_klatka = perf_counter()
         self.odswiez()
 
     def wyczysc(self):
         self.model.wyczysc()
+        self.budzet_czasu = 0.0
+        self.ostatnia_klatka = perf_counter()
         self.odswiez()
 
     def tick(self):
-        if not self.pauza:
-            self.model.krok()
+        teraz = perf_counter()
+        uplynelo = min(teraz-self.ostatnia_klatka, 0.1)
+        self.ostatnia_klatka = teraz
+        self.przesun_czas(uplynelo)
         self.odswiez()
+
+    def przesun_czas(self, sekundy):
+        if self.pauza:
+            return
+        self.budzet_czasu += sekundy*self.tempo
+        kroki = min(int((self.budzet_czasu+1e-12)/self.model.dt), 32)
+        for _ in range(kroki):
+            self.model.krok()
+        self.budzet_czasu = min(self.budzet_czasu-kroki*self.model.dt, self.model.dt)
 
     def odswiez(self):
         self.status.setText(f'{"Pauza" if self.pauza else "Symulacja"}   ·   {self.model.czas:.1f} s')
@@ -196,7 +273,9 @@ class Okno(QWidget):
 def utworz_aplikacje():
     app = QApplication.instance() or QApplication(sys.argv)
     app.setStyle('Fusion')
-    app.setStyleSheet(Path(__file__).with_name('styl.qss').read_text(encoding='utf-8'))
+    style = Path(__file__).with_name('styl.qss').read_text(encoding='utf-8')
+    style = style.replace('url(chevron.svg)', f'url("{Path(__file__).with_name("chevron.svg").as_posix()}")')
+    app.setStyleSheet(style)
     return app
 
 
@@ -204,4 +283,15 @@ if __name__ == '__main__':
     app = utworz_aplikacje()
     window = Okno()
     window.show()
+    if '--smoke-test' in sys.argv:
+        window.timer.stop()
+        window.impuls(4.4, 3)
+        window.model.krok()
+        app.processEvents()
+        if window.grab().isNull():
+            raise RuntimeError('Nie udało się wyrenderować okna EXE.')
+        window.close()
+        sys.exit(0)
     sys.exit(app.exec())
+
+

@@ -1,93 +1,121 @@
-# Projek-Fizyka-Fale
+# Laboratorium falowe — dokumentacja
 
-Pierwsza część projektu: interaktywna symulacja liniowej fali w dwóch wymiarach.
-Python 3.11+; NumPy liczy fizykę, Qt (PySide6 Essentials) obsługuje interfejs.
+## Zakres
+Siedem gotowych doświadczeń: impuls, jedno źródło, dwa źródła, fala płaska,
+jedna szczelina, dwie szczeliny, przeszkoda. Zakres obejmuje rozchodzenie,
+odbicie, interferencję, dyfrakcję oraz cień falowy. Prezentację i film
+z wyjaśnieniem algorytmu oraz zjawisk przygotowuje się osobno.
 
-## Uruchomienie
+## Obsługa
+Wybierz doświadczenie w panelu po prawej. „Co obserwować?” wyjaśnia zjawisko.
+Zmiana sceny czyści pole i przywraca parametry źródła i geometrii do wartości
+demonstracyjnych oraz włącza pochłanianie bez tłumienia objętościowego.
+Stan pauzy, rozdzielczość, tempo, jasność i rodzaj wizualizacji pozostają.
 
-Windows: kliknij dwukrotnie **uruchom.bat**. Pierwsze uruchomienie tworzy lokalne
-środowisko `.venv` i pobiera zależności (potrzebny internet i Python w PATH).
+- Impuls: kliknięcie dodaje gaussowskie wychylenie.
+- Jedno źródło: kliknięcie przenosi źródło okresowe.
+- Dwa źródła: kliknięcie przesuwa środek pary; odległość i fazę zmieniają suwaki.
+- Fala płaska, szczeliny i przeszkoda: źródło liniowe po lewej jest stałe.
+  Kliknięcie planszy nie zmienia tych scen.
+- Spacja zatrzymuje / wznawia czas. R zeruje pole i czas.
+- Enter dodaje impuls lub centruje źródło/parę w pierwszych trzech scenach.
+- Zmiana szerokości otworów, ich odległości, rozmiaru przeszkody lub
+  rozdzielczości zeruje pole. Faza i częstotliwość mogą zmieniać się na żywo.
+- Rozwinięcie „Ustawienia symulacji” daje tempo, rozdzielczość, tłumienie,
+  jasność, siatkę i zapis obrazu PNG do późniejszego wykorzystania.
+- W małym oknie panel można przewijać. Proporcje planszy są zachowane.
 
-Można też uruchomić ręcznie:
+## Propozycja sprawdzenia doświadczeń
+1. Impuls: kliknij i porównaj pochłanianie z odbijaniem.
+2. Jedno źródło: podnieś f; grzbiety zbliżają się, zgodnie z λ=c/f.
+3. Dwa źródła: porównaj fazę 0° i 180°. Przy 180° na poziomej osi symetrii
+   powstaje węzeł. Zmień odległość źródeł i włącz mapę drgań.
+4. Fala płaska: zobacz proste grzbiety przed dodaniem przeszkód.
+5. Jedna szczelina: porównaj wąski i szeroki otwór; obserwuj a/λ.
+6. Dwie szczeliny: poczekaj około 6–10 sekund czasu modelu, przełącz na mapę
+   drgań i zmieniaj odległość szczelin. Za ścianą pojawią się pasma.
+7. Przeszkoda: obserwuj osłabienie drgań tuż za środkiem przeszkody i uginanie
+   frontów na końcach. Zmień jej rozmiar.
 
-```powershell
-python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python main.py
-```
+Mapa drgań potrzebuje kilku okresów do ustalenia się; po zmianie fazy lub
+częstotliwości obraz przechodzi płynnie do nowego stanu. „Wyczyść” pozwala
+zacząć doświadczenie od nowa, zachowując położenie źródeł i parametry.
 
-Kliknięcie na zbiorniku dodaje gładki impuls. W trybie „Źródło ciągłe” kliknięcie
-przenosi źródło sinusoidalne, które początkowo znajduje się na środku.
-Panel po prawej pozwala wybrać odbijanie / pochłanianie. Spacja zatrzymuje czas,
-R czyści zbiornik, Enter ustawia źródło / impuls w środku (również przyciskiem).
-Na pauzie można przygotować kilka impulsów, a potem wznowić animację.
-Czyszczenie zeruje pole i czas, zachowując ustawienia oraz stan pauzy.
-W trybie ciągłym źródło pozostaje i ponownie emituje fale po wznowieniu.
+## Model fizyczny i numeryczny
+Wzory implementuje fizyka.py. Równanie:
+u_tt + gamma*u_t = c²*(u_xx + u_yy).
+Centralne różnice skończone dają schemat drugiego rzędu w obszarze płynu.
+Krok dt=0,9*dx/(c*sqrt(2)) spełnia warunek stabilności CFL.
+Zbiornik ma 8,8 × 6 m, prędkość c=1,5 m/s.
+Siatki: 111 × 76, 221 × 151, 331 × 226, 441 × 301 punktów.
 
-## Sterowanie
+Brzegi zewnętrzne odbijające: du/dn=0 przez lustrzane punkty pomocnicze.
+Ściany wewnętrzne: brak przepływu między komórką płynu a komórką ściany.
+W laplasjanie wychylenie zablokowanego sąsiada zastępujemy wychyleniem
+bieżącej komórki. Ściana leży na granicy komórek; jej geometria jest
+przybliżona na siatce. Wnętrza ścian nie są częścią obszaru falowego.
 
-- Tempo: 0,25–3× względem czasu rzeczywistego; nie zmienia prędkości fizycznej.
-- Rozdzielczość: 111 × 76, 221 × 151, 331 × 226 lub 441 × 301 punktów.
-  Zwolnienie suwaka czyści pole i czas; zachowuje położenie źródła i ustawienia.
-- Tłumienie: 0–1,5 s⁻¹ w całym zbiorniku, dodatkowo do absorbera brzegowego.
-- Częstotliwość: 0,3–2,5 Hz; dostępna dla źródła ciągłego.
-- Amplituda: 0,5–4 cm dla impulsu i zadanych drgań źródła ciągłego.
-- Jasność fal: 25–300%; wzmacnia kontrast kolorów, nie zmienia pola fizycznego.
+Pochłanianie: warstwa 0,9 m z tłumieniem rosnącym kwadratowo w kierunku
+zewnętrznego brzegu. To przybliżony absorber, nie idealny warunek bezodbiciowy.
+Osobny suwak gamma (0–1,5 s⁻¹) dodaje tłumienie w całym zbiorniku.
+W scenach ze ścianą fala odbita może tworzyć falę stojącą po stronie źródła.
 
-Plansza zajmuje główną część okna. Zachowuje proporcje, aby kołowe fale nie
-stawały się elipsami. W małym oknie panel można przewijać.
+Źródła punktowe są małymi dyskami (promień 0,08 m) o zadanym wychyleniu
+A*r(t)*sin(phi). Rampa r(t) włącza je łagodnie w 0,5 s. Źródło płaskie
+narzuca takie samo drganie w całej pionowej kolumnie x≈0,96 m.
+Druga faza źródła może być przesunięta o 0–360°.
+Faza jest całkowana w czasie, więc zmiana f nie przerywa jej ciągłości.
+Ściana z otworami / przeszkoda znajduje się przy x≈3,52 m.
 
-## Pliki
+Wartości geometrii na suwakach to wymiary docelowe; otwory i ściany
+są rasteryzowane z dokładnością rzędu dx. Zmiana siatki zmienia błąd
+dyskretyzacji. Źródło liniowe jest skończone, więc przy górnym i dolnym
+brzegu nie tworzy idealnej nieskończonej fali płaskiej.
 
-- `fizyka.py` — używane wzory, objaśnienia symboli i jednostek.
-- `symulacja.py` — stan pola, wywoływanie obliczeń i zerowanie.
-- `main.py` — interfejs, sterowanie, wizualizacja.
-- `styl.qss` — wygląd interfejsu.
-- `geometria_ui.py` — gładkie narożniki panelu i zbiornika (krzywa G2,
-  renderowana w przybliżeniu odcinkami); przyciski mają kształt kapsułek.
-- `test_symulacja.py` — testy fizyki i obsługi interfejsu.
+## Interpretacja obrazu
+Wychylenie: dolina ciemna, równowaga szara, grzbiet jasny.
+Mapa drgań: ciemne obszary mają większe wygładzone w czasie <u²>.
+Aktualizacja M += (1-exp(-dt/T))*(u²-M), T=1/f.
+To miara siły drgań w m², nie pełna energia ani natężenie w W/m².
+Nieliniowa skala barw poprawia czytelność; suwak jasności zmienia tylko obraz.
 
-## Model i ograniczenia
+Fizyczne związki użyte do interpretacji:
+- λ=c/f;
+- superpozycja u=u₁+u₂;
+- dla źródeł w fazie: wzmocnienia przy Δr=mλ, wygaszenia przy Δr=(m+½)λ
+  (pełne wygaszenie wymaga także równych amplitud);
+- silne ugięcie dla otworu o rozmiarze porównywalnym z λ.
 
-Rozwiązujemy u_tt + gamma u_t = c² ∇²u metodą centralnych różnic skończonych.
-Domyślna siatka ma 221 × 151 punktów, odstęp 0,04 m; zbiornik 8,8 × 6 m.
-Prędkość wynosi 1,5 m/s, krok czasu spełnia warunek CFL z zapasem 10%.
-Impuls to gaussowskie wychylenie o zerowej prędkości początkowej.
-Odbijanie realizuje warunek Neumanna (zerowa pochodna normalna).
-Pochłanianie to warstwa tłumiąca o szerokości 0,9 m; nie jest idealnie bezodbiciowa.
-Kolory oznaczają wychylenie, z niezmienną, nieliniową skalą kontrastu.
-Wyświetlany czas jest czasem modelu. Kroki obliczeń są dostosowane do czasu
-rzeczywistego i wybranego tempa, z limitem pracy na klatkę; przy przeciążeniu
-komputera animacja zwalnia zamiast blokować interfejs.
-To uproszczony model niedyspersyjny, nie pełna symulacja hydrodynamiki wody.
-Źródło okresowe narzuca sinusoidalne wychylenie dysku o promieniu 0,08 m,
-z łagodnym startem przez 0,5 s. Zmiana częstotliwości zachowuje fazę.
-Przeszkody i szczeliny należą do kolejnych etapów.
+To liniowy model niedyspersyjny, nie pełna hydrodynamika wody.
+Nie obejmuje załamania w zmiennym ośrodku ani Dopplera; nie są konieczne
+do wybranego zakresu projektu. Wysokie tempo i rozdzielczość zwiększają
+koszt obliczeń; aplikacja ogranicza liczbę kroków na klatkę i przy
+przeciążeniu zwalnia zamiast blokować sterowanie.
 
-## Sprawdzenie
+## Pliki i testy
+- fizyka.py — równania i schemat numeryczny.
+- symulacja.py — stan, źródła i wykonywanie kroków.
+- doswiadczenia.py — geometria scen i opisy fizyczne.
+- main.py — interfejs i wizualizacja.
+- geometria_ui.py / styl.qss — miękkie narożniki i wygląd.
+- test_symulacja.py — testy fizyki i obsługi.
+- .github/workflows/windows.yml — testy, budowanie i sprawdzenie EXE.
 
-```powershell
-.venv\Scripts\python -m unittest -v
-```
+Testy: python -m unittest -v.
+Sprawdzają rozwiązanie analityczne, stabilność, symetrię, pochłanianie,
+tłumienie, brak przenikania przez ścianę, transmisję przez szczelinę,
+cień przeszkody, węzeł dwóch źródeł, wzór interferencji i obsługę UI.
+GitHub Actions testuje też uruchomienie każdej sceny w zbudowanym EXE.
 
-Testy sprawdzają spoczynek, symetrię, stabilność, zgodność z analitycznym modem
-falowym, ograniczenie fali przez absorber i podstawową obsługę okna.
+## Źródła i pochodzenie
+- Referencja: https://github.com/pfalstad/ripplegl-ts
+- Przykłady: https://www.falstad.com/ripple/directions.html
+- Metoda: https://hplgit.github.io/fdm-book/doc/pub/wave/html/._wave-solarized005.html
+- Warunek odbicia: https://hplgit.github.io/num-methods-for-PDEs/doc/pub/wave/html/._wave003.html
+- Inspiracja UI: https://www.youtube.com/watch?v=zsCGS-Yzjnw
+- Odczytana transkrypcja: https://sozai.app/transcript/ui-libraries-claude-code-ban-ai-look/
 
-## Materiały i pochodzenie
-
-Repozytorium Falstada sklonowano jako lokalną referencję do `falstad-reference/`
-(pomijane przez Git). Wersja: `4c9f7fc6c2c7e865bfef2173bd8c637c027b41f5`.
-Nie jest zależnością aplikacji. Python stanowi nową, uproszczoną implementację
-równania falowego, nie mechaniczny port całego programu TypeScript/WebGL.
-Oryginalny kod referencyjny zachowuje własne warunki GPL-2.0-or-later opisane
-w swoim README; nie skopiowano jego kodu do modułów Pythona.
-
-- Falstad: https://github.com/pfalstad/ripplegl-ts
-- Metoda numeryczna: https://hplgit.github.io/fdm-book/doc/pub/wave/html/._wave-solarized005.html
-- UI, film: https://www.youtube.com/watch?v=zsCGS-Yzjnw
-- Odczytana transkrypcja filmu: https://sozai.app/transcript/ui-libraries-claude-code-ban-ai-look/
-- Qt: https://doc.qt.io/qtforpython-6/tutorials/basictutorial/widgetstyling.html
-
-Z filmu wykorzystano zasady: gotowe komponenty z obsługą klawiatury, własna
-typografia i paleta, ograniczenie efektów do głównej wizualizacji. Biblioteki
-React wymienione w filmie nie są zależnościami aplikacji Python.
+Kod Python jest nową, uproszczoną implementacją. Lokalna kopia Falstada
+(falstad-reference, commit 4c9f7fc6c2c7e865bfef2173bd8c637c027b41f5)
+jest pomijana przez Git i dystrybucję. Zachowuje własną licencję GPL.
+Nasz kod jest na MIT; biblioteki mają licencje opisane w THIRD_PARTY.md.

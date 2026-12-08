@@ -13,25 +13,29 @@ def krok_czasu(dx, c):
     return 0.9 * dx / (c * np.sqrt(2))
 
 
-def laplasjan(u, dx):
+def laplasjan(u, dx, sasiedzi_scian=None):
     """∇²u ≈ (u_lewo + u_prawo + u_góra + u_dół - 4u) / dx².
 
     Odbicie: du/dn = 0. Lustrzane komórki poza siatką realizują
     centralną różnicę na brzegu (brzeg przechodzi przez węzły).
     """
     p = np.pad(u, 1, mode='reflect')
-    return (p[1:-1, :-2] + p[1:-1, 2:] + p[:-2, 1:-1]
-            + p[2:, 1:-1] - 4*u) / dx**2
+    sasiedzi = [p[1:-1, :-2], p[1:-1, 2:], p[:-2, 1:-1], p[2:, 1:-1]]
+    if sasiedzi_scian is not None:
+        # Wewnętrzna ściana leży na granicy komórek: brak strumienia
+        # przez jej powierzchnię, czyli (u_sąsiada-u)/dx = 0.
+        sasiedzi = [np.where(blokada, u, s) for s, blokada in zip(sasiedzi, sasiedzi_scian)]
+    return (sum(sasiedzi) - 4*u) / dx**2
 
 
-def nastepny_stan(u, poprzedni, c, dt, dx, gamma):
+def nastepny_stan(u, poprzedni, c, dt, dx, gamma, sasiedzi_scian=None):
     """Centralne różnice w czasie i przestrzeni:
 
     u[n+1] = (2u[n] - (1-gamma*dt/2)u[n-1]
               + c²dt²∇²u[n]) / (1+gamma*dt/2).
     """
     g = gamma * dt / 2
-    return (2*u - (1-g)*poprzedni + (c*dt)**2*laplasjan(u, dx))/(1+g)
+    return (2*u - (1-g)*poprzedni + (c*dt)**2*laplasjan(u, dx, sasiedzi_scian))/(1+g)
 
 
 def impuls(ksztalt, x, y, dx, amplituda, sigma=0.12):
@@ -69,6 +73,25 @@ def wychylenie_zrodla(amplituda, faza, wiek):
 def maska_zrodla(ksztalt, x, y, dx):
     """Dysk źródła: (x-x_s)² + (y-y_s)² <= (0,08 m)²."""
     yy, xx = np.indices(ksztalt)
-    maska = (xx*dx-x)**2 + (yy*dx-y)**2 <= 0.08**2
+    maska = (xx*dx-x)**2 + (yy*dx-y)**2 <= 0.08**2 + 1e-12
     maska[round(y/dx), round(x/dx)] = True
     return maska
+
+
+def dlugosc_fali(c, f):
+    """λ = c/f [m]. Dla ustalonego c wzrost f skraca falę."""
+    return c/f
+
+
+def faza_w_radianach(stopnie):
+    """Δφ [rad] = Δφ [°] π/180; 180° oznacza przeciwne fazy."""
+    return stopnie*np.pi/180
+
+
+def sredni_kwadrat(stary, u, dt, okres):
+    """M ← M + α(u²-M), α = 1-exp(-dt/T), T=okres.
+
+    Wygładzona czasowo mapa <u²> [m²] pomaga dostrzec węzły interferencji.
+    Nie jest pełną gęstością energii ani natężeniem w W/m².
+    """
+    return stary + (-np.expm1(-dt/okres))*(u*u-stary)

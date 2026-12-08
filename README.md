@@ -1,6 +1,7 @@
 # Projek-Fizyka-Fale
 
-Symulacja fal 2D: impulsy, źródło ciągłe, odbijanie i pochłanianie.
+Symulacja fal 2D: źródła, interferencja, szczeliny, dyfrakcja i cień za przeszkodą.
+Siedem doświadczeń z opisami fizyki, regulacją parametrów i zapisem obrazów.
 
 **Windows EXE:** [Actions](https://github.com/mirawer/Projek-Fizyka-Fale/actions/workflows/windows.yml) → ostatni udany przebieg → pobierz **Fale-Windows**, rozpakuj cały ZIP i uruchom `Fale.exe`. Python nie jest potrzebny.
 
